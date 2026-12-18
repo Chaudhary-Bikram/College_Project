@@ -1,0 +1,308 @@
+// GharSewa - Room Finder Platform
+// Prisma schema covering: users, owners, rooms, images, amenities,
+// bookings, reviews, complaints, wishlist, notifications, agreements
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  OWNER
+  ADMIN
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum RoomCategory {
+  ROOM
+  BK
+  BKH
+  APARTMENT
+  FULL_FURNISHED
+  HOSTEL
+  OFFICE_SPACE
+}
+
+enum RoomSubCategory {
+  SINGLE
+  DOUBLE
+  BHK_1
+  BHK_2
+  BHK_3
+  STUDIO
+  FAMILY
+  BOYS_HOSTEL
+  GIRLS_HOSTEL
+  SINGLE_SITTER
+  DOUBLE_SITTER
+  TRIPLE_SITTER
+  SQFT_OFFICE
+}
+
+enum GenderPreference {
+  FAMILY
+  BOYS
+  GIRLS
+  ANYONE
+}
+
+enum Occupancy {
+  SINGLE
+  COUPLE
+  FAMILY
+}
+
+enum BookingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+enum ComplaintStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ComplaintReason {
+  FAKE_LISTING
+  FRAUD_OWNER
+  WRONG_INFO
+  SAFETY_ISSUE
+  PAYMENT_DISPUTE
+  OTHER
+}
+
+enum OwnerType {
+  HOMEOWNER
+  HOSTELOWNER
+}
+
+enum IdentityDocType {
+  CITIZENSHIP
+  NID
+}
+
+enum District {
+  KATHMANDU
+  LALITPUR
+  BHAKTAPUR
+  KIRTIPUR
+  BUDHANILKANTHA
+  TOKHA
+  MADHYAPUR_THIMI
+  GODAWARI
+  CHANDRAGIRI
+  NAGARJUN
+  OTHERS
+}
+
+model User {
+  id            String   @id @default(cuid())
+  fullName      String
+  email         String   @unique
+  phone         String
+  passwordHash  String
+  role          Role     @default(CUSTOMER)
+  emailVerified Boolean  @default(false)
+  phoneVerified Boolean  @default(false)
+
+  // OTP used for: registration email verification, email-change confirmation,
+  // phone-change confirmation, and admin-triggered password resets.
+  otp           String?
+  otpPurpose    String?   // REGISTER | EMAIL_CHANGE | PHONE_CHANGE
+  otpExpiresAt  DateTime?
+  pendingEmail  String?   // new email awaiting OTP confirmation
+  pendingPhone  String?   // new phone awaiting OTP confirmation
+
+  // Customer (or any user) identity verification — separate from Owner's
+  // property-ownership verification below. One ID type, front + back photo.
+  idType                     IdentityDocType?
+  idFrontUrl                 String?
+  idBackUrl                  String?
+  identityVerificationStatus VerificationStatus @default(UNVERIFIED)
+  identityVerifiedAt         DateTime?
+
+  mustResetPassword Boolean  @default(false) // true for admin-created accounts
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  ownerProfile     Owner?
+  rooms            Room[]           @relation("OwnerRooms")
+  bookings         Booking[]        @relation("CustomerBookings")
+  reviews          Review[]
+  complaints       Complaint[]      @relation("ComplaintByUser")
+  wishlist         Wishlist[]
+  notifications    Notification[]
+}
+
+model Owner {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ownerType          OwnerType          @default(HOMEOWNER)
+
+  // First ID verification: citizenship or NID, front + back photo.
+  idType             IdentityDocType?
+  idFrontUrl         String?
+  idBackUrl          String?
+
+  // Second verification: a registration document (house ownership
+  // certificate, business registration, etc.)
+  secondDocUrl       String?
+
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  verificationRemarks String?           // admin's reason when declining
+  verifiedAt         DateTime?
+  createdAt          DateTime           @default(now())
+}
+
+model Room {
+  id               String            @id @default(cuid())
+  ownerId          String
+  owner            User              @relation("OwnerRooms", fields: [ownerId], references: [id], onDelete: Cascade)
+  title            String
+  description      String?
+  category         RoomCategory
+  subCategory      RoomSubCategory?
+  district         District
+  area             String
+  wardNumber       Int?
+  rent             Int
+  deposit          Int?
+  roomSizeSqft     String?
+  floor            String?
+  genderPreference GenderPreference  @default(ANYONE)
+  occupancy        Occupancy?
+  latitude         Float?
+  longitude        Float?
+  isAvailable      Boolean           @default(true)
+  isFeatured       Boolean           @default(false)
+  isApproved       Boolean           @default(false)
+  approvalRemarks  String?           // admin's reason when declining a listing
+  viewCount        Int               @default(0)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  images        RoomImage[]
+  amenities     RoomAmenity?
+  bookings      Booking[]
+  reviews       Review[]
+  wishlistedBy  Wishlist[]
+  complaints    Complaint[]
+}
+
+model RoomImage {
+  id     String @id @default(cuid())
+  roomId String
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  url    String
+  order  Int    @default(0)
+}
+
+model RoomAmenity {
+  id             String  @id @default(cuid())
+  roomId         String  @unique
+  room           Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  waterIncluded  Boolean @default(false)
+  electricityIncluded Boolean @default(false)
+  wifi           Boolean @default(false)
+  parking        String? // Bike / Car / None
+  bathroom       String? // Attached / Separate / Common
+  kitchen        String? // Private / Shared
+  balcony        Boolean @default(false)
+  waterTank24Hr  Boolean @default(false)
+  solarWater     Boolean @default(false)
+  cctv           Boolean @default(false)
+  securityGuard  Boolean @default(false)
+  lift           Boolean @default(false)
+  petFriendly    Boolean @default(false)
+  laundry        Boolean @default(false)
+  nearbyBusStopM Int?
+}
+
+model Booking {
+  id                String        @id @default(cuid())
+  roomId            String
+  room              Room          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  customerId        String
+  customer          User          @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Cascade)
+  preferredVisitDate DateTime?
+  message           String?
+  status            BookingStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  agreement RentalAgreement?
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+}
+
+model Complaint {
+  id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation("ComplaintByUser", fields: [userId], references: [id], onDelete: Cascade)
+  roomId    String?
+  room      Room?           @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  reason    ComplaintReason
+  details   String
+  status    ComplaintStatus @default(OPEN)
+  createdAt DateTime        @default(now())
+  resolvedAt DateTime?
+}
+
+model Wishlist {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, roomId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model RentalAgreement {
+  id            String   @id @default(cuid())
+  bookingId     String   @unique
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  pdfUrl        String?
+  rentAmount    Int
+  depositAmount Int
+  startDate     DateTime
+  durationMonths Int
+  createdAt     DateTime @default(now())
+}
